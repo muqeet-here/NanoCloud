@@ -19,6 +19,54 @@
 
 #define NANOCLOUD_DEFAULT_SERVER "https://cloud.thenanoindustries.com"
 
+enum class NanoPinMode : uint8_t { Output, Input };
+
+// Describes a device for the database: its codename (which is also where its
+// data lives, "devices/<codename>"), model, firmware, and what is wired to
+// each pin. Publish it with NanoCloud::publish(); it lands at
+// "devices/<codename>/info".
+//
+//   NanoDevice device("smart-relay");
+//   device.model("Smart Relay 2CH").firmware("1.1.0")
+//         .pin(21, "relay", "Living room light")
+//         .pin(0, "button", "BOOT button", NanoPinMode::Input);
+class NanoDevice {
+public:
+    static constexpr uint8_t MAX_PINS = 24;
+
+    // codename: short id, letters/digits/-/_ (e.g. "smart-relay", "kitchen-1").
+    // root: the folder devices live under.
+    explicit NanoDevice(const String &codename, const String &root = "devices");
+
+    NanoDevice &model(const String &model);
+    NanoDevice &firmware(const String &version);
+
+    // gpio: pin number. type: what kind of thing, e.g. "relay", "led",
+    // "button", "sensor". attached: what it's connected to, in plain words.
+    // Declaring the same gpio again replaces it. Ignored past MAX_PINS.
+    NanoDevice &pin(uint8_t gpio, const String &type, const String &attached,
+                    NanoPinMode mode = NanoPinMode::Output);
+
+    const String &codename() const { return _codename; }
+    uint8_t pinCount() const { return _pinCount; }
+
+    // "devices/<codename>", or "devices/<codename>/<child>" when given.
+    String path(const String &child = "") const;
+
+    // The info object as JSON (chip and MAC are filled in automatically).
+    String infoJson() const;
+
+private:
+    struct Pin {
+        uint8_t gpio;
+        String type, attached;
+        NanoPinMode mode;
+    };
+    String _codename, _root, _model, _firmware;
+    Pin _pins[MAX_PINS];
+    uint8_t _pinCount = 0;
+};
+
 class NanoCloud {
 public:
     // apiKey: an "rtdb_..." key from the API keys page. server: the hosted
@@ -54,6 +102,11 @@ public:
     bool getFloat(const String &path, double &out);
     bool getString(const String &path, String &out);
     bool getJson(const String &path, String &json); // raw JSON text, "null" if empty
+
+    // ---- Devices -----------------------------------------------------------
+    // Writes the device description to "<device path>/info". Call it once
+    // after connecting (and again whenever the description changes).
+    bool publish(const NanoDevice &device);
 
     // ---- Diagnostics -------------------------------------------------------
     int lastStatus() const { return _status; }          // HTTP code, or <0 for network errors

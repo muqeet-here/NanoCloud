@@ -119,6 +119,57 @@ A getter returns `false` when the request fails, when nothing is stored at the
 path, or when the stored value is a different type (for example `getBool` on
 a number).
 
+### Describing a device
+
+`NanoDevice` gives a device a **codename** and records **what is wired to
+which pin**, so anyone looking at the database can see how the hardware is
+built. The codename is also where the device keeps its data:
+`devices/<codename>/…`.
+
+```cpp
+NanoDevice device("smart-relay");
+device.model("Smart Relay 2CH").firmware("1.1.0")
+      .pin(21, "relay",  "Living room light")
+      .pin(22, "relay",  "Garden pump")
+      .pin(2,  "led",    "Status LED")
+      .pin(0,  "button", "BOOT button", NanoPinMode::Input);
+
+cloud.publish(device);                    // writes devices/smart-relay/info
+cloud.set(device.path("ch1"), true);      // devices/smart-relay/ch1
+```
+
+This is what lands at `devices/smart-relay/info` (chip and MAC are filled in
+automatically):
+
+```json
+{
+  "codename": "smart-relay",
+  "model": "Smart Relay 2CH",
+  "firmware": "1.1.0",
+  "chip": "ESP32-D0WD-V3",
+  "mac": "A0:B7:65:12:34:56",
+  "pins": {
+    "gpio21": { "gpio": 21, "type": "relay",  "attached": "Living room light", "mode": "output" },
+    "gpio22": { "gpio": 22, "type": "relay",  "attached": "Garden pump",       "mode": "output" },
+    "gpio2":  { "gpio": 2,  "type": "led",    "attached": "Status LED",        "mode": "output" },
+    "gpio0":  { "gpio": 0,  "type": "button", "attached": "BOOT button",       "mode": "input" }
+  }
+}
+```
+
+| Method | Description |
+|---|---|
+| `NanoDevice(codename)` | Codename: short id with letters, digits, `-` or `_`, e.g. `kitchen-1`. Data goes under `devices/<codename>`. |
+| `NanoDevice(codename, root)` | Same, under a different folder than `devices`. |
+| `model(text)`, `firmware(text)` | Optional details shown in the info. |
+| `pin(gpio, type, attached, mode = Output)` | Declares a pin. `type` is the kind of part (`relay`, `led`, `button`, `sensor`, …), `attached` says what it's connected to. Declaring a pin again replaces it. Up to 24 pins. |
+| `path(child)` | `devices/<codename>/<child>`, for your own values. |
+| `cloud.publish(device)` | Writes the info. Call once after connecting, and again if it changes. |
+
+Pins are stored as `gpio21` rather than `21`, because some databases turn
+number-like keys into arrays. A full sketch is in
+[`examples/DeviceInfo`](examples/DeviceInfo).
+
 ### Errors
 
 | Method | Description |

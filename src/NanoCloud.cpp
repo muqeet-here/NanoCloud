@@ -267,3 +267,58 @@ bool NanoCloud::getString(const String &path, String &out) {
     }
     return true;
 }
+
+// ---- Devices ---------------------------------------------------------------
+
+NanoDevice::NanoDevice(const String &codename, const String &root) : _codename(codename), _root(root) {
+    while (_root.endsWith("/")) _root.remove(_root.length() - 1);
+}
+
+NanoDevice &NanoDevice::model(const String &model) {
+    _model = model;
+    return *this;
+}
+
+NanoDevice &NanoDevice::firmware(const String &version) {
+    _firmware = version;
+    return *this;
+}
+
+NanoDevice &NanoDevice::pin(uint8_t gpio, const String &type, const String &attached, NanoPinMode mode) {
+    for (uint8_t i = 0; i < _pinCount; ++i) {
+        if (_pins[i].gpio == gpio) {
+            _pins[i] = {gpio, type, attached, mode};
+            return *this;
+        }
+    }
+    if (_pinCount < MAX_PINS) _pins[_pinCount++] = {gpio, type, attached, mode};
+    return *this;
+}
+
+String NanoDevice::path(const String &child) const {
+    String out = _root + "/" + _codename;
+    if (child.length()) out += (child.startsWith("/") ? "" : "/") + child;
+    return out;
+}
+
+String NanoDevice::infoJson() const {
+    String json = "{\"codename\":" + jsonQuote(_codename);
+    if (_model.length()) json += ",\"model\":" + jsonQuote(_model);
+    if (_firmware.length()) json += ",\"firmware\":" + jsonQuote(_firmware);
+    json += ",\"chip\":" + jsonQuote(ESP.getChipModel());
+    json += ",\"mac\":" + jsonQuote(WiFi.macAddress());
+    json += ",\"pins\":{";
+    for (uint8_t i = 0; i < _pinCount; ++i) {
+        const Pin &p = _pins[i];
+        if (i) json += ',';
+        // "gpio21" rather than "21": number-like keys can turn into arrays.
+        json += "\"gpio" + String(p.gpio) + "\":{\"gpio\":" + String(p.gpio);
+        json += ",\"type\":" + jsonQuote(p.type);
+        json += ",\"attached\":" + jsonQuote(p.attached);
+        json += ",\"mode\":" + String(p.mode == NanoPinMode::Input ? "\"input\"" : "\"output\"") + "}";
+    }
+    json += "}}";
+    return json;
+}
+
+bool NanoCloud::publish(const NanoDevice &device) { return setJson(device.path("info"), device.infoJson()); }
