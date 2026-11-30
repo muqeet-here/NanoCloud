@@ -1,7 +1,7 @@
 {
   "name": "NanoCloud",
-  "version": "2.0.0",
-  "description": "Connect ESP32 and Arduino UNO R4 WiFi boards to Nano Cloud in three taps: Bluetooth or hotspot setup, live data and controls.",
+  "version": "3.0.0",
+  "description": "Connect ESP32 and Arduino UNO R4 WiFi boards to Nano Cloud: virtual pins, dashboards, live control.",
   "keywords": "nano cloud, iot, mqtt, provisioning, ble, softap, dashboard",
   "homepage": "https://cloud.thenanoindustries.com",
   "repository": { "type": "git", "url": "https://github.com/muqeet-here/NanoCloud.git" },

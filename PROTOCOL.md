@@ -55,17 +55,3 @@ GET  /api/device/v1/config      → streams + last values (restore state after a
 ```
 
 An HTTP device counts as offline after three missed heartbeats (template setting, default 60 s).
-
-## 4. Setup transports (what the app talks to)
-
-**Bluetooth (ESP32)**: advertises as `Nano-XXXX` with service `6e616e6f-0001-4c0d-b10e-6e616e6f636c`:
-
-| Characteristic | UUID | |
-|---|---|---|
-| info | `6e616e6f-0002-…` | read: `{"type","board","chip","mac","fw","lib"}` |
-| provision | `6e616e6f-0003-…` | write: `{"ssid","password","code","cloud"}` |
-| status | `6e616e6f-0004-…` | notify: `{"stage":"wifi"|"cloud"|"done"|"failed","detail":…}` |
-| networks | `6e616e6f-0005-…` | read: `[{"ssid","rssi","secure","band"}]` |
-
-**Hotspot**: open network `Nano-XXXX`, page at `http://192.168.4.1/?code=…&cloud=…&ssid=…`;
-`GET /scan`, `POST /connect` (form: ssid, pass, code, cloud), `GET /state` → `{"stage","detail"}`.

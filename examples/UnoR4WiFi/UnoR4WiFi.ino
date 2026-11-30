@@ -1,26 +1,34 @@
 /*
-  Arduino UNO R4 WiFi with the "My own board" template.
-    V0  reading from A0 (0–100 %)
-    V2  switch: the on-board LED
-  Setup: upload, then in Nano Cloud → Add device → My own board → "Connect through its Wi-Fi hotspot".
-  (The UNO R4 has no Bluetooth setup; the hotspot works on any phone.)
+  Arduino UNO R4 WiFi.
+  Datastreams: V0 "Light level" (Integer, 0–1023), V1 "LED" (Integer, 0–1).
+  Dashboard: Gauge on V0, Switch on V1.
 */
+#define NANO_TEMPLATE_ID   "TMPLxxxxxxxx"
+#define NANO_TEMPLATE_NAME "UNO R4"
+#define NANO_AUTH_TOKEN    "YourAuthToken"
+
 #include <NanoCloud.h>
 
-NanoCloud nano("custom");
+char ssid[] = "YourWiFi";
+char pass[] = "YourWiFiPassword";
 
-void onV2(const NanoValue &v) { digitalWrite(LED_BUILTIN, v.asBool()); nano.send("V2", v.asBool()); }
+NANO_WRITE(V1) {
+  digitalWrite(LED_BUILTIN, param.asInt());
+  Nano.virtualWrite(V1, param.asInt());
+}
+
+void sendLight() {
+  Nano.virtualWrite(V0, analogRead(A0));
+}
 
 void setup() {
   Serial.begin(115200);
   pinMode(LED_BUILTIN, OUTPUT);
-  nano.setDebug(Serial);
-  nano.setButton(2);                 // a push button from pin 2 to GND: hold 5 s to run setup again
-  nano.onWrite("V2", onV2);
-  nano.every(5000, [] { nano.send("V0", analogRead(A0) * 100.0 / 1023, 1); });
-  nano.begin();
+  Nano.setDebug(Serial);
+  Nano.begin(NANO_AUTH_TOKEN, ssid, pass);
+  Nano.every(5000, sendLight);
 }
 
 void loop() {
-  nano.run();
+  Nano.run();
 }

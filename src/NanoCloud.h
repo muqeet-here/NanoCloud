@@ -1,123 +1,106 @@
 /*
-  NanoCloud: connect a board to Nano Cloud (https://cloud.thenanoindustries.com) with no tokens in your code.
+  NanoCloud: connect ESP32 and Arduino UNO R4 WiFi boards to Nano Cloud (https://cloud.thenanoindustries.com).
 
+    #define NANO_TEMPLATE_ID   "TMPLxxxxxxxx"      // from the template's Info tab
+    #define NANO_TEMPLATE_NAME "Greenhouse"
+    #define NANO_AUTH_TOKEN    "YourAuthToken"     // from the device's Device info tab
     #include <NanoCloud.h>
-    NanoCloud nano("smart-plug");
 
-    void onPower(const NanoValue &v) { digitalWrite(RELAY, v.asBool()); nano.send("power", v.asBool()); }
+    NANO_WRITE(V1) {                 // runs when V1 changes in the app
+      digitalWrite(2, param.asInt());
+    }
 
     void setup() {
-      nano.onWrite("power", onPower);
-      nano.begin();                 // first boot: setup mode (Bluetooth + "Nano-XXXX" hotspot); afterwards: connects by itself
+      Nano.begin(NANO_AUTH_TOKEN, "YourWiFi", "YourPassword");
+      Nano.every(5000, [] { Nano.virtualWrite(V0, analogRead(34)); });
     }
-    void loop() {
-      nano.run();
-      // nano.send("temp", 21.5);   // readings, as often as you like (use nano.every() to pace them)
-    }
-
-  Boards: ESP32 family (ESP32, S2, S3, C3, C6; Arduino Nano ESP32) with Bluetooth + hotspot setup and MQTT,
-          Arduino UNO R4 WiFi with hotspot setup and the HTTPS API.
-  Hold the BOOT button (or the one set with setButton) for 5 seconds to forget Wi-Fi and run setup again.
+    void loop() { Nano.run(); }
 */
 #pragma once
 #include <Arduino.h>
-#include "NanoValue.h"
+#include "NanoPins.h"
+#include "NanoParam.h"
 
-#define NANO_CLOUD_VERSION "2.0.0"
-#ifndef NANO_DEFAULT_CLOUD
-#define NANO_DEFAULT_CLOUD "https://cloud.thenanoindustries.com"
-#endif
-#ifndef NANO_MAX_HANDLERS
-#define NANO_MAX_HANDLERS 16
+#define NANO_CLOUD_VERSION "3.0.0"
+#ifndef NANO_SERVER
+#define NANO_SERVER "https://cloud.thenanoindustries.com"
 #endif
 #ifndef NANO_MAX_TIMERS
-#define NANO_MAX_TIMERS 8
+#define NANO_MAX_TIMERS 10
 #endif
 
-#if defined(ARDUINO_ARCH_ESP32)
-#define NANO_HAS_MQTT 1
-#if __has_include(<BLEDevice.h>) && !defined(NANO_NO_BLE) && (defined(CONFIG_BT_ENABLED) || defined(CONFIG_BT_BLE_ENABLED))
-#define NANO_HAS_BLE 1
-#endif
-#elif defined(ARDUINO_UNOR4_WIFI)
-#define NANO_HAS_HTTP_ONLY 1
-#else
+#if !defined(ARDUINO_ARCH_ESP32) && !defined(ARDUINO_UNOR4_WIFI)
 #error "NanoCloud supports ESP32 boards and the Arduino UNO R4 WiFi."
 #endif
 
-class NanoCloud {
+// ---- handlers, registered at start-up by the macros below
+void nanoRegisterWrite(uint8_t pin, NanoWriteFn fn);
+void nanoRegisterConnected(void (*fn)());
+struct NanoWriteReg { NanoWriteReg(uint8_t pin, NanoWriteFn fn) { nanoRegisterWrite(pin, fn); } };
+struct NanoConnReg { NanoConnReg(void (*fn)()) { nanoRegisterConnected(fn); } };
+
+/** NANO_WRITE(V1) { … param.asInt() … }: runs when the app sets virtual pin V1 (and on connect, with its last value). */
+#define NANO_WRITE(vpin)                                                     \
+  static void _nano_write_##vpin(const NanoParam &param);                    \
+  static NanoWriteReg _nano_write_reg_##vpin(vpin, _nano_write_##vpin);      \
+  static void _nano_write_##vpin(const NanoParam &param)
+
+/** NANO_CONNECTED() { … }: runs every time the board (re)connects to Nano Cloud. */
+#define NANO_CONNECTED()                                                     \
+  static void _nano_connected();                                             \
+  static NanoConnReg _nano_conn_reg(_nano_connected);                        \
+  static void _nano_connected()
+
+class NanoCloudClass {
  public:
-  enum State : uint8_t { SETUP, CONNECTING, ONLINE };
+  /** Join Wi-Fi and connect (waits up to 20 s for Wi-Fi, then keeps trying from run()). */
+  void begin(const char *authToken, const char *ssid, const char *pass, const char *server = NANO_SERVER);
+  /** Use this instead of begin() when your sketch handles Wi-Fi itself. */
+  void config(const char *authToken, const char *server = NANO_SERVER);
+  /** Call from loop(), often. Keep loop() free of long delay()s. */
+  void run();
 
-  /** deviceType: the Nano Cloud template slug this firmware matches, e.g. "smart-plug". */
-  explicit NanoCloud(const char *deviceType = "custom");
+  // ---- send a value to a virtual pin
+  bool virtualWrite(uint8_t pin, int v);
+  bool virtualWrite(uint8_t pin, long v);
+  bool virtualWrite(uint8_t pin, unsigned int v) { return virtualWrite(pin, (long)v); }
+  bool virtualWrite(uint8_t pin, unsigned long v);
+  bool virtualWrite(uint8_t pin, float v);
+  bool virtualWrite(uint8_t pin, double v) { return virtualWrite(pin, (float)v); }
+  bool virtualWrite(uint8_t pin, bool v) { return virtualWrite(pin, (int)v); }
+  bool virtualWrite(uint8_t pin, const char *text);
+  bool virtualWrite(uint8_t pin, const String &text) { return virtualWrite(pin, text.c_str()); }
 
-  // ---- options (call before begin())
-  void setLed(int pin, bool activeHigh = true);         // status light: fast blink = setup, slow = connecting, on = online
-  void setButton(int pin, bool activeLow = true);       // hold 5 s = factory reset (default: GPIO0 / BOOT on ESP32)
-  void setFirmwareVersion(const char *version);
-  void setCloud(const char *baseUrl);                   // only for your own server; the app normally tells the board
-  void setDebug(Stream &out);                           // log to Serial
+  /** Ask for the current value of a pin (its NANO_WRITE handler runs with it). */
+  void syncVirtual(uint8_t pin);
+  /** …of every pin that has a value. */
+  void syncAll();
 
-  // ---- receive values from the app (switches, sliders, colour pickers…)
-  bool onWrite(const char *key, NanoWriteHandler handler);
-
-  // ---- run
-  void begin();
-  void run();                                           // call often from loop(); never blocks for long
-
-  // ---- send readings
-  bool send(const char *key, float value, uint8_t decimals = 2);
-  bool send(const char *key, double value, uint8_t decimals = 2) { return send(key, (float)value, decimals); }
-  bool send(const char *key, int value);
-  bool send(const char *key, long value);
-  bool send(const char *key, unsigned long value);
-  bool send(const char *key, bool value);
-  bool send(const char *key, const char *text);
-  bool send(const char *key, const String &text) { return send(key, text.c_str()); }
-  bool sendColor(const char *key, uint8_t r, uint8_t g, uint8_t b);
-  bool sendLocation(const char *key, double lat, double lon);
-  bool sendJson(const char *key, const char *json);     // any JSON value/object, sent as-is
-
-  /** Call fn every `ms` milliseconds from run() (simple timer, no delay() needed). */
+  /** Run fn every `ms` milliseconds, from run(). */
   bool every(unsigned long ms, void (*fn)());
 
-  // ---- state
-  State state() const { return _state; }
-  bool isOnline() const { return _state == ONLINE; }
+  bool connected() const { return _connected; }
   const char *deviceId() const { return _deviceId; }
-  /** Forget Wi-Fi and the cloud link, then restart into setup mode. */
-  void factoryReset();
+  /** Print what's happening to a Serial port: Nano.setDebug(Serial). */
+  void setDebug(Stream &s) { _dbg = &s; }
 
-  // internal (platform code)
-  void _dispatch(const char *key, const char *payload, size_t len);
+  // internal (used by the board-specific code)
+  void _dispatch(uint8_t pin, const char *payload);
+  void _onConnected();
+  void _runTimers();
   void _log(const char *fmt, ...);
+  bool _publish(uint8_t pin, const char *json);
+  const char *_token = "";
+  String _server = NANO_SERVER;
+  char _deviceId[24] = {0};
+  bool _connected = false;
+  const char *_ssid = nullptr, *_pass = nullptr;
 
  private:
-  struct Handler { const char *key; NanoWriteHandler fn; };
   struct Timer { unsigned long every, last; void (*fn)(); };
-  Handler _handlers[NANO_MAX_HANDLERS];
   Timer _timers[NANO_MAX_TIMERS];
-  uint8_t _nHandlers = 0, _nTimers = 0;
-  const char *_type;
-  const char *_fw = "1.0.0";
-  String _cloud = NANO_DEFAULT_CLOUD;
-  char _deviceId[24] = {0};
-  int _led = -1, _button = -1;
-  bool _ledHigh = true, _buttonLow = true;
-  unsigned long _buttonSince = 0;
+  uint8_t _nTimers = 0;
   Stream *_dbg = nullptr;
-  volatile State _state = SETUP;
-
-  bool publish(const char *key, const char *payload);
-  void tickLed();
-  void tickButton();
-  void tickTimers();
-
-  // platform parts (NanoCloudESP32.cpp / NanoCloudR4.cpp)
-  void platformBegin();
-  void platformRun();
-  bool platformPublish(const char *key, const char *payload);
-  void platformReset();
-  friend struct NanoPlatform;
 };
+
+extern NanoCloudClass Nano;
