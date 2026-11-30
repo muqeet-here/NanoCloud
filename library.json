@@ -1,0 +1,15 @@
+{
+  "name": "NanoCloud",
+  "version": "0.1.0",
+  "description": "Read and write values in a Nano Cloud realtime database from an ESP32.",
+  "keywords": "nano cloud, realtime database, iot, https",
+  "homepage": "https://cloud.thenanoindustries.com",
+  "frameworks": "arduino",
+  "platforms": "espressif32",
+  "headers": "NanoCloud.h",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/muqeet-here/NanoCloud.git"
+  },
+  "license": "MIT"
+}
