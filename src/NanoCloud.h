@@ -22,14 +22,17 @@
 enum class NanoPinMode : uint8_t { Output, Input };
 
 // Describes a device for the database: its codename (which is also where its
-// data lives, "devices/<codename>"), model, firmware, and what is wired to
-// each pin. Publish it with NanoCloud::publish(); it lands at
-// "devices/<codename>/info".
+// data lives, "devices/<codename>"), model, firmware, and which GPIOs it uses.
+// NanoCloud::publish() writes:
+//   devices/<codename>/info          {codename, model, firmware, chip, mac}
+//   devices/<codename>/pins/gpio<N>  {gpio, type, mode}
+// Pins carry no names: give them names from your app (e.g. a "name" field);
+// publish() only writes gpio/type/mode, so names and state are never touched.
 //
 //   NanoDevice device("smart-relay");
-//   device.model("Smart Relay 2CH").firmware("1.1.0")
-//         .pin(21, "relay", "Living room light")
-//         .pin(0, "button", "BOOT button", NanoPinMode::Input);
+//   device.model("Smart Relay 2CH").pin(21, "relay").pin(22, "relay");
+//   cloud.publish(device);
+//   cloud.set(device.pinPath(21, "state"), true);
 class NanoDevice {
 public:
     static constexpr uint8_t MAX_PINS = 24;
@@ -41,25 +44,26 @@ public:
     NanoDevice &model(const String &model);
     NanoDevice &firmware(const String &version);
 
-    // gpio: pin number. type: what kind of thing, e.g. "relay", "led",
-    // "button", "sensor". attached: what it's connected to, in plain words.
-    // Declaring the same gpio again replaces it. Ignored past MAX_PINS.
-    NanoDevice &pin(uint8_t gpio, const String &type, const String &attached,
-                    NanoPinMode mode = NanoPinMode::Output);
+    // gpio: pin number. type: kind of part, e.g. "relay", "led", "button",
+    // "sensor". Declaring the same gpio again replaces it. Ignored past MAX_PINS.
+    NanoDevice &pin(uint8_t gpio, const String &type, NanoPinMode mode = NanoPinMode::Output);
 
     const String &codename() const { return _codename; }
     uint8_t pinCount() const { return _pinCount; }
 
     // "devices/<codename>", or "devices/<codename>/<child>" when given.
     String path(const String &child = "") const;
+    // "devices/<codename>/pins/gpio<N>", or ".../gpio<N>/<child>" (e.g. "state").
+    String pinPath(uint8_t gpio, const String &child = "") const;
 
     // The info object as JSON (chip and MAC are filled in automatically).
     String infoJson() const;
 
 private:
+    friend class NanoCloud;
     struct Pin {
         uint8_t gpio;
-        String type, attached;
+        String type;
         NanoPinMode mode;
     };
     String _codename, _root, _model, _firmware;
@@ -104,8 +108,9 @@ public:
     bool getJson(const String &path, String &json); // raw JSON text, "null" if empty
 
     // ---- Devices -----------------------------------------------------------
-    // Writes the device description to "<device path>/info". Call it once
-    // after connecting (and again whenever the description changes).
+    // Writes <device>/info and gpio/type/mode of each pin. Leaves any other
+    // pin fields (state, names set from an app) alone. Call once after
+    // connecting.
     bool publish(const NanoDevice &device);
 
     // ---- Diagnostics -------------------------------------------------------

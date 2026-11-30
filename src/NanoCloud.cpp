@@ -284,14 +284,14 @@ NanoDevice &NanoDevice::firmware(const String &version) {
     return *this;
 }
 
-NanoDevice &NanoDevice::pin(uint8_t gpio, const String &type, const String &attached, NanoPinMode mode) {
+NanoDevice &NanoDevice::pin(uint8_t gpio, const String &type, NanoPinMode mode) {
     for (uint8_t i = 0; i < _pinCount; ++i) {
         if (_pins[i].gpio == gpio) {
-            _pins[i] = {gpio, type, attached, mode};
+            _pins[i] = {gpio, type, mode};
             return *this;
         }
     }
-    if (_pinCount < MAX_PINS) _pins[_pinCount++] = {gpio, type, attached, mode};
+    if (_pinCount < MAX_PINS) _pins[_pinCount++] = {gpio, type, mode};
     return *this;
 }
 
@@ -301,24 +301,32 @@ String NanoDevice::path(const String &child) const {
     return out;
 }
 
+// "gpio21" rather than "21": number-like keys can turn into arrays.
+String NanoDevice::pinPath(uint8_t gpio, const String &child) const {
+    String out = path("pins/gpio" + String(gpio));
+    if (child.length()) out += "/" + child;
+    return out;
+}
+
 String NanoDevice::infoJson() const {
     String json = "{\"codename\":" + jsonQuote(_codename);
     if (_model.length()) json += ",\"model\":" + jsonQuote(_model);
     if (_firmware.length()) json += ",\"firmware\":" + jsonQuote(_firmware);
     json += ",\"chip\":" + jsonQuote(ESP.getChipModel());
     json += ",\"mac\":" + jsonQuote(WiFi.macAddress());
-    json += ",\"pins\":{";
-    for (uint8_t i = 0; i < _pinCount; ++i) {
-        const Pin &p = _pins[i];
-        if (i) json += ',';
-        // "gpio21" rather than "21": number-like keys can turn into arrays.
-        json += "\"gpio" + String(p.gpio) + "\":{\"gpio\":" + String(p.gpio);
-        json += ",\"type\":" + jsonQuote(p.type);
-        json += ",\"attached\":" + jsonQuote(p.attached);
-        json += ",\"mode\":" + String(p.mode == NanoPinMode::Input ? "\"input\"" : "\"output\"") + "}";
-    }
-    json += "}}";
+    json += "}";
     return json;
 }
 
-bool NanoCloud::publish(const NanoDevice &device) { return setJson(device.path("info"), device.infoJson()); }
+bool NanoCloud::publish(const NanoDevice &device) {
+    if (!setJson(device.path("info"), device.infoJson())) return false;
+    for (uint8_t i = 0; i < device._pinCount; ++i) {
+        const NanoDevice::Pin &p = device._pins[i];
+        // Field by field, so a name or state set from an app is kept.
+        if (!set(device.pinPath(p.gpio, "gpio"), static_cast<int>(p.gpio)) ||
+            !set(device.pinPath(p.gpio, "type"), p.type) ||
+            !set(device.pinPath(p.gpio, "mode"), p.mode == NanoPinMode::Input ? "input" : "output"))
+            return false;
+    }
+    return true;
+}

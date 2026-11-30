@@ -1,6 +1,6 @@
 {
   "name": "NanoCloud",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Read and write values in a Nano Cloud realtime database from an ESP32.",
   "keywords": "nano cloud, realtime database, iot, https",
   "homepage": "https://cloud.thenanoindustries.com",
